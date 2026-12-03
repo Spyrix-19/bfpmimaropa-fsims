@@ -67,6 +67,23 @@ type Props = {
   description: string;
 };
 
+const EXCLUDED_COMMAND_ROLE_NO = 649;
+
+const isExcludedCommandRole = (row: import("@/types/gentableType").SearchGentableModel) => {
+  const roleNo = Number(row.detno ?? 0);
+  const code = String(row.recordcode ?? "")
+    .trim()
+    .toUpperCase();
+  const description = String(row.description ?? "")
+    .trim()
+    .toUpperCase();
+
+  return (
+    roleNo === EXCLUDED_COMMAND_ROLE_NO ||
+    (code === "COMMAND" && description === "COMMAND GROUP STAFF")
+  );
+};
+
 /**
  * Province / Station editability follows the FSIMS authorization matrix:
  * - Role 1 (SUPER)                   → both editable
@@ -153,6 +170,8 @@ export default function UsersLedger({ variant, title, description }: Props) {
   const makeRoleFilter = React.useCallback(
     () => (rows: import("@/types/gentableType").SearchGentableModel[]) =>
       rows.filter((row) => {
+        if (isExcludedCommandRole(row)) return false;
+
         const code = String(row.recordcode ?? "")
           .trim()
           .toUpperCase();
@@ -176,8 +195,11 @@ export default function UsersLedger({ variant, title, description }: Props) {
 
   const openRoleDialog = (r: UserModel) => {
     setRoleTarget(r);
-    setNewRole(r.roleno ? String(r.roleno) : "");
-    setNewRoleName(r.rolename || "");
+    const currentRoleNo = Number(r.roleno ?? 0);
+    setNewRole(currentRoleNo && currentRoleNo !== EXCLUDED_COMMAND_ROLE_NO ? String(currentRoleNo) : "");
+    setNewRoleName(
+      currentRoleNo === EXCLUDED_COMMAND_ROLE_NO ? "" : r.rolename || "",
+    );
   };
 
   const openStationDialog = (r: UserModel) => {
@@ -191,6 +213,10 @@ export default function UsersLedger({ variant, title, description }: Props) {
 
   const submitRoleUpdate = async () => {
     if (!roleTarget || !user || !newRole) return;
+    if (Number(newRole) === EXCLUDED_COMMAND_ROLE_NO) {
+      toast.error("COMMAND GROUP STAFF is not an available account role.");
+      return;
+    }
     setBusy(true);
     try {
       const resp = await userAPI.UpdateAccountRole({
@@ -341,6 +367,11 @@ export default function UsersLedger({ variant, title, description }: Props) {
 
   const activateConfirmed = async () => {
     if (!activateTarget || !user) return;
+    const accountRole = Number(selectedRole) || 0;
+    if (!accountRole || accountRole === EXCLUDED_COMMAND_ROLE_NO) {
+      toast.error("Please select a valid account role.");
+      return;
+    }
     setBusy(true);
     try {
       const resp = await userAPI.activate({
@@ -348,7 +379,7 @@ export default function UsersLedger({ variant, title, description }: Props) {
         memberno: activateTarget.memberno,
         systemno: FSIMS_SYSTEMNO,
         hasaccess: true,
-        accountrole: Number(selectedRole) || activateTarget.roleno || 3,
+        accountrole: accountRole,
         updatedby: user.memberno,
       });
       const { ok, error } = unwrap(resp);
@@ -446,8 +477,8 @@ export default function UsersLedger({ variant, title, description }: Props) {
               <SearchKey
                 value={search}
                 onChange={setSearch}
-                placeholder="Search name, badge, rank…"
-                widthClass="w-full"
+                placeholder="Search by name, badge, or station"
+                className="min-w-[240px]"
               />
             </FilterField>
 
